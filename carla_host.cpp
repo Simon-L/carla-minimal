@@ -6,7 +6,6 @@
 
 #include "CarlaBackendUtils.hpp"
 #include "CarlaMathUtils.hpp"
-#include "CarlaString.hpp"
 
 CarlaHost::CarlaHost()
     : isControl(false),

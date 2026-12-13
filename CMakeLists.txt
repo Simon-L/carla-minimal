@@ -12,6 +12,7 @@ add_executable(hello main.cpp
 
 target_include_directories(hello PUBLIC Carla/source/backend)
 target_include_directories(hello PUBLIC Carla/source/includes)
+target_include_directories(hello PUBLIC Carla/source/modules/distrho)
 target_include_directories(hello PUBLIC Carla/source/utils)
 
 target_link_libraries(hello PUBLIC carla-standalone)

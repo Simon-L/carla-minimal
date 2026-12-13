@@ -5,7 +5,7 @@
 
 #include "carla_host.hpp"
 #include "CarlaBackendUtils.hpp"
-#include "CarlaTimeUtils.hpp"
+#include "extra/Sleep.hpp"
 
 //---------------------------------------------------------------------------------------------------------------------
 // Signal handler
@@ -143,7 +143,7 @@ int main(int argc, char const *argv[])
   while (carla_is_engine_running(host.handle) && ! terminate)
   {
     carla_engine_idle(host.handle);
-    carla_msleep(33); // 30 Hz
+    d_msleep(33); // 30 Hz
   }
   //-----------------------------------------------------------------------------------------------------------------
   // Stop
