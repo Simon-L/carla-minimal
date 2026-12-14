@@ -12,6 +12,9 @@
 #include "CarlaBackendUtils.hpp"
 #include "extra/Sleep.hpp"
 
+#include "SDL.h"
+#include "SDL_syswm.h"
+
 //---------------------------------------------------------------------------------------------------------------------
 // Signal handler
 
@@ -188,22 +191,54 @@ int main(int argc, char const *argv[])
   bool hasCustomUI = pluginInfo->hints & CARLA_BACKEND_NAMESPACE::PLUGIN_HAS_CUSTOM_UI;
 
   WindowCallbacks mcb;
-  CarlaPluginUI* win = CarlaPluginUI::newX11(&mcb, 0, true, false, true);
+  CarlaPluginUI* win = CarlaPluginUI::newX11(&mcb, 0, true, true, true);
   win->setTitle("Plugin UI");
-  win->setSize(640, 480, true, false);
-  carla_embed_custom_ui(host.handle, 0, win->getPtr());
-
+  win->setSize(1280, 640, true, true);
+  
   //-----------------------------------------------------------------------------------------------------------------
   // Idle
-
+  
   carla_stdout("Carla ready!");
   
+  SDL_Window *window;
+  SDL_Renderer *renderer;
+  SDL_Surface *surface;
+  SDL_Event event;
+
+  SDL_SetHint(SDL_HINT_VIDEODRIVER, "x11");
+  if (SDL_Init(SDL_INIT_VIDEO) < 0) {
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Couldn't initialize SDL: %s", SDL_GetError());
+      return 3;
+    }
+    printf("SDL INIT OK DRIVER = %s\n", SDL_GetCurrentVideoDriver());
+  if (SDL_CreateWindowAndRenderer(1024, 768, SDL_WINDOW_RESIZABLE, &window, &renderer)) {
+    SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Couldn't create window and renderer: %s", SDL_GetError());
+      return 3;
+  }
+  SDL_SysWMinfo info;
+  SDL_VERSION(&info.version);
+  if (SDL_GetWindowWMInfo(window,&info)) {
+    printf("X11 WINDOW OKAY %lu\n", info.info.x11.window);
+  }
+  
+  int ret = XReparentWindow(info.info.x11.display, (Window)win->getPtr(), info.info.x11.window, 0, 0);
+  XSync(info.info.x11.display, False);
+  
+  carla_embed_custom_ui(host.handle, 0, win->getPtr());
   win->show();
+
   while (carla_is_engine_running(host.handle) && ! terminate && ! mcb.requestClose)
   {
     carla_engine_idle(host.handle);
     win->idle();
-    d_msleep(33); // 30 Hz
+    d_msleep(3); // 30 Hz
+    SDL_PollEvent(&event);
+    if (event.type == SDL_QUIT) {
+        break;
+    }
+    SDL_SetRenderDrawColor(renderer, 0x00, 0x3e, 0x22, 0x00);
+    SDL_RenderClear(renderer);
+    SDL_RenderPresent(renderer);
   }
   win->hide();
   //-----------------------------------------------------------------------------------------------------------------
@@ -211,6 +246,11 @@ int main(int argc, char const *argv[])
 
   carla_engine_close(host.handle);
   delete win;
+
+  SDL_DestroyRenderer(renderer);
+  SDL_DestroyWindow(window);
+
+  SDL_Quit();
 
   std::exit(0);
 }
