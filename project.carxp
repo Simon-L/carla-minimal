@@ -1,0 +1,147 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!DOCTYPE CARLA-PROJECT>
+<CARLA-PROJECT VERSION='2.5'>
+ <EngineSettings>
+  <ForceStereo>false</ForceStereo>
+  <PreferPluginBridges>false</PreferPluginBridges>
+  <PreferUiBridges>true</PreferUiBridges>
+  <UIsAlwaysOnTop>false</UIsAlwaysOnTop>
+  <MaxParameters>200</MaxParameters>
+  <UIBridgesTimeout>4000</UIBridgesTimeout>
+ </EngineSettings>
+
+ <Transport>
+  <BeatsPerMinute>120</BeatsPerMinute>
+ </Transport>
+
+ <!-- OneKnob A/B Input Selector -->
+ <Plugin>
+  <Info>
+   <Type>LV2</Type>
+   <Name>OneKnob A.B Input Selector</Name>
+   <URI>https://distrho.kx.studio/plugins/oneknob#AB-InputSelector</URI>
+  </Info>
+
+  <Data>
+   <Active>Yes</Active>
+   <ControlChannel>1</ControlChannel>
+   <Options>0x4</Options>
+
+   <Parameter>
+    <Index>0</Index>
+    <Name>A/B Select</Name>
+    <Symbol>select</Symbol>
+    <Value>0</Value>
+   </Parameter>
+
+   <Parameter>
+    <Index>1</Index>
+    <Name>Mode</Name>
+    <Symbol>mode</Symbol>
+    <Value>0</Value>
+   </Parameter>
+
+   <Parameter>
+    <Index>2</Index>
+    <Name>Enabled</Name>
+    <Symbol>lv2_enabled</Symbol>
+    <Value>1</Value>
+   </Parameter>
+  </Data>
+ </Plugin>
+
+ <!-- OneKnob A/B Output Selector -->
+ <Plugin>
+  <Info>
+   <Type>LV2</Type>
+   <Name>OneKnob A.B Output Selector</Name>
+   <URI>https://distrho.kx.studio/plugins/oneknob#AB-OutputSelector</URI>
+  </Info>
+
+  <Data>
+   <Active>Yes</Active>
+   <ControlChannel>1</ControlChannel>
+   <Options>0x4</Options>
+
+   <Parameter>
+    <Index>0</Index>
+    <Name>A/B Select</Name>
+    <Symbol>select</Symbol>
+    <Value>-53</Value>
+   </Parameter>
+
+   <Parameter>
+    <Index>1</Index>
+    <Name>Mode</Name>
+    <Symbol>mode</Symbol>
+    <Value>1</Value>
+   </Parameter>
+
+   <Parameter>
+    <Index>2</Index>
+    <Name>Enabled</Name>
+    <Symbol>lv2_enabled</Symbol>
+    <Value>1</Value>
+   </Parameter>
+  </Data>
+ </Plugin>
+
+ <ExternalPatchbay>
+  <Connection>
+   <Source>USB Advanced Audio Device Stéréo numérique (IEC958):capture_FL</Source>
+   <Target>GNOME Settings:input_FL</Target>
+  </Connection>
+  <Connection>
+   <Source>USB Advanced Audio Device Stéréo numérique (IEC958):capture_FR</Source>
+   <Target>GNOME Settings:input_FR</Target>
+  </Connection>
+  <Connection>
+   <Source>speech-dispatcher-dummy:output_FL</Source>
+   <Target>Ryzen HD Audio Controller Headphones:playback_FL</Target>
+  </Connection>
+  <Connection>
+   <Source>speech-dispatcher-dummy:output_FR</Source>
+   <Target>Ryzen HD Audio Controller Headphones:playback_FR</Target>
+  </Connection>
+  <Connection>
+   <Source>speech-dispatcher-espeak-ng:output_FL</Source>
+   <Target>Ryzen HD Audio Controller Headphones:playback_FL</Target>
+  </Connection>
+  <Connection>
+   <Source>speech-dispatcher-espeak-ng:output_FR</Source>
+   <Target>Ryzen HD Audio Controller Headphones:playback_FR</Target>
+  </Connection>
+  <Connection>
+   <Source>Firefox Developer Edition:output_FL-10975</Source>
+   <Target>Ryzen HD Audio Controller Headphones:playback_FL</Target>
+  </Connection>
+  <Connection>
+   <Source>Firefox Developer Edition:output_FR-10976</Source>
+   <Target>Ryzen HD Audio Controller Headphones:playback_FR</Target>
+  </Connection>
+  <Connection>
+   <Source>Firefox Developer Edition:output_FL</Source>
+   <Target>Ryzen HD Audio Controller Headphones:playback_FL</Target>
+  </Connection>
+  <Connection>
+   <Source>Firefox Developer Edition:output_FR</Source>
+   <Target>Ryzen HD Audio Controller Headphones:playback_FR</Target>
+  </Connection>
+  <Connection>
+   <Source>Ryzen HD Audio Controller Headphones:monitor_FL</Source>
+   <Target>GNOME Settings:input_FL-9613</Target>
+  </Connection>
+  <Connection>
+   <Source>Ryzen HD Audio Controller Headphones:monitor_FR</Source>
+   <Target>GNOME Settings:input_FR-9614</Target>
+  </Connection>
+  <Connection>
+   <Source>TonePort GX Stéréo:monitor_FL</Source>
+   <Target>GNOME Settings:input_FL-8008</Target>
+  </Connection>
+  <Connection>
+   <Source>TonePort GX Stéréo:monitor_FR</Source>
+   <Target>GNOME Settings:input_FR-8009</Target>
+  </Connection>
+ </ExternalPatchbay>
+</CARLA-PROJECT>

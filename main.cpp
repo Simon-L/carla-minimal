@@ -3,6 +3,7 @@
 #include "extra/Time.hpp"
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <atomic>
 #include <csignal>
@@ -172,35 +173,33 @@ struct Carla {
                                           static_cast<int>(1.0*1000+0.5),
                                           nullptr);
 
-    // std::string projectFile("/home/xox/Programmation/carla-minimal/project.carxp");
-    // if (! carla_load_project(host.handle, projectFile.c_str()))
-    // {
-    //   carla_stdout("Failed to load selected project file, possible reasons:\n%s", carla_get_last_error(host.handle));
-    //   carla_engine_close(host.handle);
-    //   std::exit(1);
-    // }
-    // carla_x11_reparent_window(uintptr_t winId1, uintptr_t winId2)
-    int64_t uniqueId = 0;
-    if (carla_add_plugin(host.handle, CarlaBackend::BINARY_POSIX64,
-                        CarlaBackend::PLUGIN_LV2, "(none)", nullptr,
-                        "https://distrho.kx.studio/plugins/oneknob#BrickWallLimiter", uniqueId, nullptr,
-                        CARLA_BACKEND_NAMESPACE::PLUGIN_OPTIONS_NULL)) {
-      printf("Plugin instantiated\n");
+    std::string projectFile("/home/xox/Programmation/carla-minimal/project.carxp");
+    if (! carla_load_project(host.handle, projectFile.c_str()))
+    {
+      carla_stdout("Failed to load selected project file, possible reasons:\n%s", carla_get_last_error(host.handle));
+      carla_engine_close(host.handle);
+      std::exit(1);
     }
+    // int64_t uniqueId = 0;
+    // if (carla_add_plugin(host.handle, CarlaBackend::BINARY_POSIX64,
+    //                     CarlaBackend::PLUGIN_LV2, "(none)", nullptr,
+    //                     "https://distrho.kx.studio/plugins/oneknob#BrickWallLimiter", uniqueId, nullptr,
+    //                     CARLA_BACKEND_NAMESPACE::PLUGIN_OPTIONS_NULL)) {
+    //   printf("Plugin instantiated\n");
+    // }
 
-    const CarlaPluginInfo* const pluginInfo = carla_get_plugin_info(host.handle, 0);
-    bool hasCustomUI = pluginInfo->hints & CARLA_BACKEND_NAMESPACE::PLUGIN_HAS_CUSTOM_UI;
+    // const CarlaPluginInfo* const pluginInfo = carla_get_plugin_info(host.handle, 0);
+    // bool hasCustomUI = pluginInfo->hints & CARLA_BACKEND_NAMESPACE::PLUGIN_HAS_CUSTOM_UI;
 
-    carla_set_active(host.handle, 0, true);
-    carla_set_engine_option(host.handle, CARLA_BACKEND_NAMESPACE::ENGINE_OPTION_PLUGINS_ARE_STANDALONE, 1, nullptr);
+    // carla_set_active(host.handle, 0, true);
+    // carla_set_engine_option(host.handle, CARLA_BACKEND_NAMESPACE::ENGINE_OPTION_PLUGINS_ARE_STANDALONE, 1, nullptr);
 
     carla_stdout("Carla ready!");
   }
 
   void quit() {
     printf("Carla ~\n");
-    // carla_set_active(host.handle, 0, false);
-    d_stdout("-----> %d", carla_engine_close(host.handle));
+    carla_engine_close(host.handle);
   }
 
   void embedPlugin(uint pluginId, void* win) {
@@ -239,10 +238,11 @@ struct SDLHost {
     }
   }
 
-  void quit() {
+  void quit(bool reparent = true) {
     for (auto &w : windows) {
-      d_stdout("bleh????ozjkdozd");
       w.second->hide();
+      d_msleep(30);
+      XSync(info.info.x11.display, False);
       delete w.second;
     }
 
@@ -274,16 +274,21 @@ struct SDLHost {
     return nullptr;
   }
 
-  void showPlugin(uint pluginId, bool hide = false) {
+  void showPlugin(uint pluginId) {
     for (auto &w : windows) {
       if (w.first == pluginId) {
-        if (hide) {
-          w.second->hide();
-          d_stdout("Hid %d", pluginId);
-         } else {
-          w.second->show();
-          d_stdout("shown %d", pluginId);
-         }
+        w.second->show();
+        d_stdout("shown %d", pluginId);
+        return;
+      }
+    }
+  }
+
+  void hidePlugin(uint pluginId) {
+    for (auto &w : windows) {
+      if (w.first == pluginId) {
+        w.second->hide();
+        d_stdout("hid %d", pluginId);
         return;
       }
     }
@@ -304,14 +309,15 @@ struct SDLHost {
   }
 };
 
-Carla c;
-SDLHost h;
 int main(int argc, char const *argv[])
 {
-  gHost = &(c.host);
+  std::unique_ptr<Carla> c;
+  c = std::make_unique<Carla>();
+  SDLHost h;
+  gHost = &(c->host);
   uint32_t last_engine_idle = d_gettime_ms();
-  h.newPluginWindow(0, false);
-  c.embedPlugin(0, h.getWindow(0)->getPtr());
+  h.newPluginWindow(0);
+  c->embedPlugin(0, h.getWindow(0)->getPtr());
   h.showPlugin(0);
   
   while (carla_is_engine_running(gHost->handle) && ! terminate)
@@ -322,10 +328,13 @@ int main(int argc, char const *argv[])
       last_engine_idle = d_gettime_ms();
     }
   }
-  h.showPlugin(0, true);
-  printf("bleh exiting\n");
+  carla_engine_idle(gHost->handle);
+
+  c->quit();
+  d_stdout("carla quit done");
+  c.reset();
   h.quit();
-  printf("bleh exiting ???\n");
-  c.quit();
+  d_stdout("sdl quit done");
+
   std::exit(0);
 }
