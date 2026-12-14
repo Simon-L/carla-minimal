@@ -1,8 +1,13 @@
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <atomic>
 #include <csignal>
+# include <sched.h>
+# define SCHED_RESET_ON_FORK 0x40000000
 
+#include "CarlaBackend.h"
+#include "CarlaPluginUI.hpp"
 #include "carla_host.hpp"
 #include "CarlaBackendUtils.hpp"
 #include "extra/Sleep.hpp"
@@ -91,6 +96,18 @@ static const char* _fileCallback(void*, const FileCallbackOpcode action, const b
   return fileRet;
 }
 
+class WindowCallbacks : public CarlaPluginUI::Callback {
+public:
+    bool requestClose = false;
+    void handlePluginUIClosed() override {
+        printf("handlePluginUIClosed\n");
+        requestClose = true;
+    }
+    void handlePluginUIResized(uint width, uint height) override {
+        printf("handlePluginUIResized\n");
+    }
+};
+
 int main(int argc, char const *argv[])
 {
   // if (argc < 2)
@@ -110,6 +127,26 @@ int main(int argc, char const *argv[])
 
   setUpSignals();
 
+  // reset scheduler to normal mode
+  struct sched_param sparam;
+  carla_zeroStruct(sparam);
+  sched_setscheduler(0, SCHED_OTHER|SCHED_RESET_ON_FORK, &sparam);
+
+  // try niceness first, if it fails, try SCHED_RR
+  if (nice(-5) < 0)
+  {
+      sparam.sched_priority = (sched_get_priority_max(SCHED_RR) + sched_get_priority_min(SCHED_RR*7)) / 8;
+
+      if (sparam.sched_priority > 0)
+      {
+          if (sched_setscheduler(0, SCHED_RR|SCHED_RESET_ON_FORK, &sparam) < 0)
+          {
+              String error(std::strerror(errno));
+              carla_stderr("Failed to set high priority, error %i: %s", errno, error.buffer());
+          }
+      }
+  }
+
   host.handle = carla_standalone_host_init();
 
   carla_set_engine_callback(host.handle, _engineCallback, &host);
@@ -127,6 +164,11 @@ int main(int argc, char const *argv[])
     carla_stdout("Engine failed to initialize, possible reasons:\n%s", carla_get_last_error(host.handle));
   }
 
+  carla_set_engine_option(host.handle,
+                                        CARLA_BACKEND_NAMESPACE::ENGINE_OPTION_FRONTEND_UI_SCALE,
+                                        static_cast<int>(1.0*1000+0.5),
+                                        nullptr);
+
   // std::string projectFile(argv[1]);
   // if (! carla_load_project(host.handle, projectFile.c_str()))
   // {
@@ -134,20 +176,41 @@ int main(int argc, char const *argv[])
   //   carla_engine_close(host.handle);
   //   std::exit(1);
   // }
+  int64_t uniqueId = 0;
+  if (carla_add_plugin(host.handle, CarlaBackend::BINARY_POSIX64,
+                       CarlaBackend::PLUGIN_LV2, "(none)", nullptr,
+                       "https://github.com/asb2m10/dexed", uniqueId, nullptr,
+                       CARLA_BACKEND_NAMESPACE::PLUGIN_OPTIONS_NULL)) {
+    printf("Plugin instantiated\n");
+  }
+
+  const CarlaPluginInfo* const pluginInfo = carla_get_plugin_info(host.handle, 0);
+  bool hasCustomUI = pluginInfo->hints & CARLA_BACKEND_NAMESPACE::PLUGIN_HAS_CUSTOM_UI;
+
+  WindowCallbacks mcb;
+  CarlaPluginUI* win = CarlaPluginUI::newX11(&mcb, 0, true, false, true);
+  win->setTitle("Plugin UI");
+  win->setSize(640, 480, true, false);
+  carla_embed_custom_ui(host.handle, 0, win->getPtr());
 
   //-----------------------------------------------------------------------------------------------------------------
   // Idle
 
   carla_stdout("Carla ready!");
-
-  while (carla_is_engine_running(host.handle) && ! terminate)
+  
+  win->show();
+  while (carla_is_engine_running(host.handle) && ! terminate && ! mcb.requestClose)
   {
     carla_engine_idle(host.handle);
+    win->idle();
     d_msleep(33); // 30 Hz
   }
+  win->hide();
   //-----------------------------------------------------------------------------------------------------------------
   // Stop
 
   carla_engine_close(host.handle);
+  delete win;
+
   std::exit(0);
 }
