@@ -9,6 +9,7 @@ add_subdirectory(Carla/cmake)
 
 find_package(PkgConfig)
 pkg_check_modules(SDL2 REQUIRED sdl2)
+pkg_check_modules(SDL2_ttf REQUIRED SDL2_ttf)
 
 add_executable(carla-minimal main.cpp
   Carla/source/utils/CarlaPluginUI.cpp
@@ -19,5 +20,5 @@ target_include_directories(carla-minimal PUBLIC Carla/source/includes)
 target_include_directories(carla-minimal PUBLIC Carla/source/modules/distrho)
 target_include_directories(carla-minimal PUBLIC Carla/source/utils)
 
-target_include_directories(carla-minimal PRIVATE ${SDL2_INCLUDE_DIRS})
-target_link_libraries(carla-minimal PUBLIC carla-standalone ${SDL2_LIBRARIES})
+target_include_directories(carla-minimal PRIVATE ${SDL2_INCLUDE_DIRS} )
+target_link_libraries(carla-minimal PUBLIC carla-standalone ${SDL2_LIBRARIES} ${SDL2_ttf_LIBRARIES})

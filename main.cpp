@@ -1,5 +1,8 @@
+#include "CarlaHost.h"
 #include "CarlaUtils.h"
 #include "DistrhoUtils.hpp"
+#include "SDL_joystick.h"
+#include "SDL_pixels.h"
 #include "extra/Time.hpp"
 #include <cstdint>
 #include <cstdio>
@@ -19,6 +22,7 @@
 
 #include "SDL.h"
 #include "SDL_syswm.h"
+#include "SDL_ttf.h"
 
 //---------------------------------------------------------------------------------------------------------------------
 // Signal handler
@@ -173,7 +177,7 @@ struct Carla {
                                           static_cast<int>(1.0*1000+0.5),
                                           nullptr);
 
-    std::string projectFile("/home/xox/Programmation/carla-minimal/project.carxp");
+    std::string projectFile("/home/xox/Programmation/carla-minimal/project2.carxp");
     if (! carla_load_project(host.handle, projectFile.c_str()))
     {
       carla_stdout("Failed to load selected project file, possible reasons:\n%s", carla_get_last_error(host.handle));
@@ -193,19 +197,59 @@ struct Carla {
 
     // carla_set_active(host.handle, 0, true);
     // carla_set_engine_option(host.handle, CARLA_BACKEND_NAMESPACE::ENGINE_OPTION_PLUGINS_ARE_STANDALONE, 1, nullptr);
-
+    indexPlugins();
     carla_stdout("Carla ready!");
+  }
+
+  struct Plugin {
+    int id = -1;
+    PluginType type;
+    std::string name;
+    struct Parameter {
+      const CarlaParameterInfo* info;
+      const ParameterData* data;
+      const ParameterRanges* ranges;
+    };
+
+    int parameters_count = 0;
+    std::vector<Parameter> parameters;
+
+    Plugin(int id, PluginType type, const char* name, int parameters_count)
+      : id(id), type(type), name(name), parameters_count(parameters_count) {
+      
+    }
+  };
+  std::vector<Plugin> plugins;
+
+  void indexPlugins() {
+    auto n = carla_get_current_plugin_count(host.handle);
+    const CarlaPluginInfo* pluginInfo;
+    for (int i = 0; i < n; i++) {
+      pluginInfo = carla_get_plugin_info(host.handle, i);
+      auto count = carla_get_parameter_count(host.handle, i);
+      d_stdout("%d -> %s %s Parameters: %d", i, PluginType2Str(pluginInfo->type), pluginInfo->name, count);
+      plugins.emplace_back(i, pluginInfo->type, pluginInfo->name, count);
+      auto params = plugins.back().parameters;
+      
+      for (int pa = 0; pa < count; pa++) {
+        auto info   = carla_get_parameter_info(host.handle, i, pa);
+        auto data   = carla_get_parameter_data(host.handle, i, pa);
+        auto ranges = carla_get_parameter_ranges(host.handle, i, pa);
+        auto value  = carla_get_current_parameter_value(host.handle, i, pa);
+        // auto text   = carla_get_parameter_text(host.handle, i, pa);
+        auto text   = "";
+
+        d_stdout("%3d  %-30s %-12s = %g [%s]  min=%g max=%g def=%g rindex=%d", i, info->name, info->symbol, value, text, ranges->min, ranges->max, ranges->def, data->rindex);
+        
+        params.push_back(Plugin::Parameter{info, data, ranges});
+      }
+    }
   }
 
   void quit() {
     printf("Carla ~\n");
     carla_engine_close(host.handle);
   }
-
-  void embedPlugin(uint pluginId, void* win) {
-    carla_embed_custom_ui(host.handle, pluginId, win);
-  }
-
 };
 
 struct SDLHost {
@@ -215,6 +259,8 @@ struct SDLHost {
   Display *display;
   SDL_Event event;
   SDL_SysWMinfo info;
+  SDL_Texture* caption;
+  SDL_Rect text_size;
 
   WindowCallbacks mcb;
 
@@ -222,7 +268,7 @@ struct SDLHost {
 
   SDLHost() {
     SDL_SetHint(SDL_HINT_VIDEODRIVER, "x11");
-    if (SDL_Init(SDL_INIT_VIDEO) < 0) {
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER) < 0) {
       SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Couldn't initialize SDL: %s", SDL_GetError());
         return;
     }
@@ -235,6 +281,22 @@ struct SDLHost {
     if (SDL_GetWindowWMInfo(window,&info)) {
       display = info.info.x11.display;
       printf("X11 WINDOW OKAY %lu\n", info.info.x11.window);
+    }
+
+    TTF_Init();
+    auto font = TTF_OpenFont("/home/xox/Programmation/carla-minimal/hitroad.ttf", 24);
+    auto text = TTF_RenderText_Shaded(font, "Hello world", SDL_Color{255,255,255,255}, SDL_Color{0,0,0,255});
+    text_size = SDL_Rect{0,0, text->w, text->h};
+    caption = SDL_CreateTextureFromSurface(renderer, text);
+    SDL_FreeSurface(text);
+    TTF_CloseFont(font);
+
+    d_stdout("Game Controllers: %d", SDL_NumJoysticks());
+    for (int i = 0; i < SDL_NumJoysticks(); i++) {
+        if (SDL_IsGameController(i)) {
+            SDL_GameControllerOpen(i);
+            d_stdout("Okay!");
+        }
     }
   }
 
@@ -249,10 +311,12 @@ struct SDLHost {
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
 
+    SDL_DestroyTexture(caption);
+    TTF_Quit();
     SDL_Quit();
   }
 
-  void newPluginWindow(uint pluginId, bool reparent = true) {
+  CarlaPluginUI* newPluginWindow(uint pluginId, bool reparent = true) {
     CarlaPluginUI* win = CarlaPluginUI::newX11(&mcb, 0, true, true, true);
     windows.push_back(std::make_pair(pluginId, win));
     
@@ -263,6 +327,7 @@ struct SDLHost {
       d_stdout("reparented -> %d", ret);
     }
     win->setSize(640, 480, true, true);
+    return win;
   }
 
   CarlaPluginUI* getWindow(uint pluginId) {
@@ -272,6 +337,17 @@ struct SDLHost {
       }
     }
     return nullptr;
+  }
+
+  void embedPlugin(CarlaHostHandle handle, uint pluginId, void* win) {
+    carla_embed_custom_ui(handle, pluginId, win);
+  }
+
+  void embedAllPlugins(Carla* c) {
+    for (int plugin = 0; plugin < c->plugins.size(); plugin++) {
+      auto w = newPluginWindow(plugin);
+      embedPlugin(c->host.handle, plugin, w->getPtr());
+    }
   }
 
   void showPlugin(uint pluginId) {
@@ -294,14 +370,48 @@ struct SDLHost {
     }
   }
 
+  int curPlugin = -1;
+  SDL_Rect tex = SDL_Rect{0,0,0,0};
   void gui() {
     SDL_PollEvent(&event);
     if (event.type == SDL_QUIT) {
-        terminate = true;
-        return;
+      terminate = true;
+      return;
+    }
+    if (event.type == SDL_CONTROLLERBUTTONDOWN) {
+      d_stdout("CONTROLLERBUTTON %d", event.cbutton.button);
+      if (event.cbutton.button == 10) {
+        if (curPlugin == -1) {
+          curPlugin = 0;
+          d_stdout("init %d", curPlugin);
+          showPlugin(curPlugin);
+        } else if (curPlugin < windows.size() - 1) {
+          hidePlugin(curPlugin);
+          curPlugin += 1;
+          d_stdout("R1 to %d", curPlugin);
+          SDL_SetRenderDrawColor(renderer, 0x00, 0x00, 0x00, 0x00);
+          SDL_RenderClear(renderer);
+          showPlugin(curPlugin);
+        }
+      } else if (event.cbutton.button == 9) {
+        if (curPlugin > 0) {
+          hidePlugin(curPlugin);
+          curPlugin -= 1;
+          d_stdout("L1 to %d", curPlugin);
+          SDL_SetRenderDrawColor(renderer, 0x00, 0x00, 0x00, 0x00);
+          SDL_RenderClear(renderer);
+          showPlugin(curPlugin);
+        }
+      }
     }
     SDL_SetRenderDrawColor(renderer, 0x00, 0x00, 0x00, 0x00);
     SDL_RenderClear(renderer);
+
+    tex.x = tex.y = 0;
+    tex.w = text_size.w;
+    tex.h = text_size.h;
+    SDL_RenderCopy(renderer, caption, NULL, &tex);
+
     SDL_RenderPresent(renderer);
     for (auto &w : windows) {
       w.second->idle();
@@ -315,11 +425,10 @@ int main(int argc, char const *argv[])
   c = std::make_unique<Carla>();
   SDLHost h;
   gHost = &(c->host);
-  uint32_t last_engine_idle = d_gettime_ms();
-  h.newPluginWindow(0);
-  c->embedPlugin(0, h.getWindow(0)->getPtr());
-  h.showPlugin(0);
+  h.embedAllPlugins(c.get());
+  // h.showPlugin(0);
   
+  uint32_t last_engine_idle = d_gettime_ms();
   while (carla_is_engine_running(gHost->handle) && ! terminate)
   {
     h.gui();
