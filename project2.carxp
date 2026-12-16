@@ -207,7 +207,7 @@
   </Data>
  </Plugin>
 
- <ExternalPatchbay>
+ <!-- <ExternalPatchbay>
   <Connection>
    <Source>USB Advanced Audio Device Stéréo numérique (IEC958):capture_FL</Source>
    <Target>GNOME Settings:input_FL</Target>
@@ -256,5 +256,5 @@
    <Source>TonePort GX Stéréo:monitor_FR</Source>
    <Target>GNOME Settings:input_FR-8009</Target>
   </Connection>
- </ExternalPatchbay>
+ </ExternalPatchbay> -->
 </CARLA-PROJECT>

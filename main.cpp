@@ -1,9 +1,16 @@
+#include "CarlaEngine.hpp"
 #include "CarlaHost.h"
 #include "CarlaUtils.h"
 #include "DistrhoUtils.hpp"
+#include "SDL_events.h"
+#include "SDL_gamecontroller.h"
 #include "SDL_joystick.h"
+#include "SDL_keycode.h"
 #include "SDL_pixels.h"
+#include "SDL_stdinc.h"
+#include "SDL_video.h"
 #include "extra/Time.hpp"
+#include <X11/Xlib.h>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -61,8 +68,8 @@ void setUpSignals()
 
 static void _engineCallback(void* const ptr, const EngineCallbackOpcode action, uint pluginId, int value1, int value2, int value3, float valuef, const char* const valueStr)
 {
-  // carla_stdout("_engineCallback(%p, %i:%s, %u, %i, %i, %i, %f, %s)",
-  //                ptr, action, EngineCallbackOpcode2Str(action), pluginId, value1, value2, value3, valuef, valueStr);
+  carla_stdout("_engineCallback(%p, %i:%s, %u, %i, %i, %i, %f, %s)",
+                 ptr, action, EngineCallbackOpcode2Str(action), pluginId, value1, value2, value3, valuef, valueStr);
 
   CarlaHost* const host = (CarlaHost*)(ptr);
   CARLA_SAFE_ASSERT_RETURN(host != nullptr,);
@@ -122,6 +129,7 @@ public:
 
 struct Carla {
   CarlaHost host;
+  CarlaEngine* eng;
 
   Carla() {
     const std::string libFolder(carla_get_library_folder());
@@ -194,6 +202,7 @@ struct Carla {
 
     // const CarlaPluginInfo* const pluginInfo = carla_get_plugin_info(host.handle, 0);
     // bool hasCustomUI = pluginInfo->hints & CARLA_BACKEND_NAMESPACE::PLUGIN_HAS_CUSTOM_UI;
+    eng = carla_get_engine_from_handle(host.handle);
 
     // carla_set_active(host.handle, 0, true);
     // carla_set_engine_option(host.handle, CARLA_BACKEND_NAMESPACE::ENGINE_OPTION_PLUGINS_ARE_STANDALONE, 1, nullptr);
@@ -205,6 +214,7 @@ struct Carla {
     int id = -1;
     PluginType type;
     std::string name;
+    uint hints;
     struct Parameter {
       const CarlaParameterInfo* info;
       const ParameterData* data;
@@ -214,8 +224,8 @@ struct Carla {
     int parameters_count = 0;
     std::vector<Parameter> parameters;
 
-    Plugin(int id, PluginType type, const char* name, int parameters_count)
-      : id(id), type(type), name(name), parameters_count(parameters_count) {
+    Plugin(int id, PluginType type, const char* name, int parameters_count, uint hints)
+      : id(id), type(type), name(name), parameters_count(parameters_count), hints(hints) {
       
     }
   };
@@ -228,7 +238,7 @@ struct Carla {
       pluginInfo = carla_get_plugin_info(host.handle, i);
       auto count = carla_get_parameter_count(host.handle, i);
       d_stdout("%d -> %s %s Parameters: %d", i, PluginType2Str(pluginInfo->type), pluginInfo->name, count);
-      plugins.emplace_back(i, pluginInfo->type, pluginInfo->name, count);
+      plugins.emplace_back(i, pluginInfo->type, pluginInfo->name, count, pluginInfo->hints);
       auto params = plugins.back().parameters;
       
       for (int pa = 0; pa < count; pa++) {
@@ -257,7 +267,6 @@ struct SDLHost {
   SDL_Renderer *renderer;
   SDL_Surface *surface;
   Display *display;
-  SDL_Event event;
   SDL_SysWMinfo info;
   SDL_Texture* caption;
   SDL_Rect text_size;
@@ -265,7 +274,8 @@ struct SDLHost {
   WindowCallbacks mcb;
 
   std::vector<std::pair<uint, CarlaPluginUI*>> windows;
-
+  std::vector<std::pair<uint, CarlaPluginUI*>>::iterator win_it;
+  
   SDLHost() {
     SDL_SetHint(SDL_HINT_VIDEODRIVER, "x11");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER | SDL_INIT_GAMECONTROLLER) < 0) {
@@ -273,7 +283,7 @@ struct SDLHost {
         return;
     }
     printf("SDL INIT OK DRIVER = %s\n", SDL_GetCurrentVideoDriver());
-    if (SDL_CreateWindowAndRenderer(640, 480, SDL_WINDOW_RESIZABLE, &window, &renderer)) {
+    if (SDL_CreateWindowAndRenderer(640, 480, 0, &window, &renderer)) { // SDL_WINDOW_BORDERLESS
       SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Couldn't create window and renderer: %s", SDL_GetError());
       return;
     }
@@ -282,6 +292,8 @@ struct SDLHost {
       display = info.info.x11.display;
       printf("X11 WINDOW OKAY %lu\n", info.info.x11.window);
     }
+
+    XSetWindowBackground(display, info.info.x11.window, BlackPixel(display, 0));
 
     TTF_Init();
     auto font = TTF_OpenFont("/home/xox/Programmation/carla-minimal/hitroad.ttf", 24);
@@ -300,11 +312,9 @@ struct SDLHost {
     }
   }
 
-  void quit(bool reparent = true) {
+  void quit() {
     for (auto &w : windows) {
       w.second->hide();
-      d_msleep(30);
-      XSync(info.info.x11.display, False);
       delete w.second;
     }
 
@@ -339,15 +349,31 @@ struct SDLHost {
     return nullptr;
   }
 
-  void embedPlugin(CarlaHostHandle handle, uint pluginId, void* win) {
+  void embedPlugin(CarlaHostHandle handle, uint pluginId, void* win, bool resize = true) {
     carla_embed_custom_ui(handle, pluginId, win);
+    getWindow(pluginId)->setSize(640, 480, true, true);
+
+    if (resize) {
+      Window root;
+      Window parent;
+      Window* children;
+      unsigned int children_count;
+      XQueryTree(info.info.x11.display, (Window)win, &root, &parent, &children, &children_count);
+      if (children_count > 0) {
+        XResizeWindow(info.info.x11.display, children[0], 640, 480);
+      }
+    }
+    // carla_show_custom_ui(handle, pluginId, true);
   }
 
   void embedAllPlugins(Carla* c) {
     for (int plugin = 0; plugin < c->plugins.size(); plugin++) {
       auto w = newPluginWindow(plugin);
-      embedPlugin(c->host.handle, plugin, w->getPtr());
+      bool resizable = (c->plugins[plugin].hints & PLUGIN_HAS_CUSTOM_RESIZABLE_UI);
+      d_stdout("%s resizable! %d", c->plugins[plugin].name.c_str(), resizable);
+      embedPlugin(c->host.handle, plugin, w->getPtr(), resizable);
     }
+    win_it = windows.begin();
   }
 
   void showPlugin(uint pluginId) {
@@ -370,37 +396,43 @@ struct SDLHost {
     }
   }
 
-  int curPlugin = -1;
   SDL_Rect tex = SDL_Rect{0,0,0,0};
   void gui() {
-    SDL_PollEvent(&event);
-    if (event.type == SDL_QUIT) {
-      terminate = true;
-      return;
-    }
-    if (event.type == SDL_CONTROLLERBUTTONDOWN) {
-      d_stdout("CONTROLLERBUTTON %d", event.cbutton.button);
-      if (event.cbutton.button == 10) {
-        if (curPlugin == -1) {
-          curPlugin = 0;
-          d_stdout("init %d", curPlugin);
-          showPlugin(curPlugin);
-        } else if (curPlugin < windows.size() - 1) {
-          hidePlugin(curPlugin);
-          curPlugin += 1;
-          d_stdout("R1 to %d", curPlugin);
-          SDL_SetRenderDrawColor(renderer, 0x00, 0x00, 0x00, 0x00);
-          SDL_RenderClear(renderer);
-          showPlugin(curPlugin);
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+      if (event.type == SDL_QUIT) {
+        terminate = true;
+        return;
+      }
+      bool action = ((event.type == SDL_CONTROLLERBUTTONDOWN) || (event.type == SDL_KEYDOWN));
+      // d_stdout("%d", action);
+      if (action) {
+        uint8_t direction = -1;
+        if (((event.type == SDL_KEYDOWN) && (event.key.keysym.sym == SDLK_SPACE))) {
+        } else if (((event.type == SDL_CONTROLLERBUTTONDOWN) && (event.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) ||
+            ((event.type == SDL_KEYDOWN) && (event.key.keysym.sym == SDLK_RIGHT))) {
+            direction = 2;
+        } else if (((event.type == SDL_CONTROLLERBUTTONDOWN) && (event.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) ||
+            ((event.type == SDL_KEYDOWN) && (event.key.keysym.sym == SDLK_LEFT))) {
+            direction = 1;
         }
-      } else if (event.cbutton.button == 9) {
-        if (curPlugin > 0) {
-          hidePlugin(curPlugin);
-          curPlugin -= 1;
-          d_stdout("L1 to %d", curPlugin);
-          SDL_SetRenderDrawColor(renderer, 0x00, 0x00, 0x00, 0x00);
-          SDL_RenderClear(renderer);
-          showPlugin(curPlugin);
+        // d_stdout("DIRECTION %d", direction);
+        if (direction == 2) {
+          if (*win_it != windows.back()) {
+            hidePlugin(win_it->first);
+            XClearArea(info.info.x11.display, info.info.x11.window, 0, 0, 0, 0, False);
+            win_it += 1;
+            d_stdout("R1 to %d", win_it->first);
+            showPlugin(win_it->first);
+          }
+        } else if (direction == 1) {
+          if (*win_it != windows.front()) {
+            hidePlugin(win_it->first);
+            XClearArea(info.info.x11.display, info.info.x11.window, 0, 0, 0, 0, False);
+            win_it -= 1;
+            d_stdout("L1 to %d", win_it->first);
+            showPlugin(win_it->first);
+          }
         }
       }
     }
@@ -426,7 +458,8 @@ int main(int argc, char const *argv[])
   SDLHost h;
   gHost = &(c->host);
   h.embedAllPlugins(c.get());
-  // h.showPlugin(0);
+  if (h.win_it->first == 0)
+    h.showPlugin(0);
   
   uint32_t last_engine_idle = d_gettime_ms();
   while (carla_is_engine_running(gHost->handle) && ! terminate)
